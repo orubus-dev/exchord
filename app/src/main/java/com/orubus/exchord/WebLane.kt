@@ -31,6 +31,55 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
     val desktopUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+    private val viewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            // keep Discord in-house; everything else goes to the system browser
+            val host = request.url.host ?: return false
+            if (host.endsWith("discord.com") || host.endsWith("discordapp.com") ||
+                host.endsWith("discord.gg") || host.endsWith("discordcdn.com")
+            ) return false
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Exception) {}
+            return true
+        }
+    }
+
+    private val chrome = object : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest) {
+            // web-lane voice calls: grant mic only, and only after the user
+            // allows it at the OS dialog — camera is out of scope by design
+            post {
+                val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                if (wantsVideo) { request.deny(); return@post }
+                if (!wantsMic) { request.deny(); return@post }
+                pendingPermission = request
+                activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), RC_MIC)
+            }
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams
+        ): Boolean {
+            // uploads from the web client (photos, files) — the real picker
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            try {
+                val intent = params.createIntent()
+                activity.startActivityForResult(intent, RC_FILE)
+            } catch (_: Exception) {
+                fileCallback = null
+                callback.onReceiveValue(null)
+                return false
+            }
+            return true
+        }
+    }
+
     init {
         addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         configure()
@@ -84,55 +133,6 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
         val req = pendingPermission ?: return
         pendingPermission = null
         if (granted) req.grant(req.resources) else req.deny()
-    }
-
-    private val viewClient = object : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url.toString()
-            // keep Discord in-house; everything else goes to the system browser
-            val host = request.url.host ?: return false
-            if (host.endsWith("discord.com") || host.endsWith("discordapp.com") ||
-                host.endsWith("discord.gg") || host.endsWith("discordcdn.com")
-            ) return false
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: Exception) {}
-            return true
-        }
-    }
-
-    private val chrome = object : WebChromeClient() {
-        override fun onPermissionRequest(request: PermissionRequest) {
-            // web-lane voice calls: grant mic only, and only after the user
-            // allows it at the OS dialog — camera is out of scope by design
-            post {
-                val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                if (wantsVideo) { request.deny(); return@post }
-                if (!wantsMic) { request.deny(); return@post }
-                pendingPermission = request
-                activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), RC_MIC)
-            }
-        }
-
-        override fun onShowFileChooser(
-            webView: WebView,
-            callback: ValueCallback<Array<Uri>>,
-            params: FileChooserParams
-        ): Boolean {
-            // uploads from the web client (photos, files) — the real picker
-            fileCallback?.onReceiveValue(null)
-            fileCallback = callback
-            try {
-                val intent = params.createIntent()
-                activity.startActivityForResult(intent, RC_FILE)
-            } catch (_: Exception) {
-                fileCallback = null
-                callback.onReceiveValue(null)
-                return false
-            }
-            return true
-        }
     }
 
     companion object {
