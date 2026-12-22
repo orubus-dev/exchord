@@ -28,7 +28,7 @@ gradle assembleDebug
 ```
 
 Requires Android 7.0+ (minSdk 24). Permissions: INTERNET, plus RECORD_AUDIO
-asked only when a web-lane voice call actually wants the mic.
+and CAMERA asked only when a web-lane call actually wants them.
 
 ## The two lanes
 
@@ -38,8 +38,8 @@ The full web client (https://discord.com/channels/@me) rides in a WebView:
 
 - **Your login survives** — cookies + DOM storage persist; open the app and
   you are still you. "Wipe session" in the ⋮ menu logs the lane out cleanly.
-- **Voice calls work** — the web client asks for the mic, the OS dialog
-  asks you, the lane grants exactly that one resource. Camera stays out.
+- **Voice AND video calls work** — the web client asks for the mic or
+  camera, the OS dialog asks you, the lane grants exactly what was asked.
 - **Uploads work** — the real file picker is wired into the web client's
   attachment flow.
 - **Desktop UA toggle** — some Discord surfaces only serve a laptop. Flip

@@ -26,6 +26,7 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
     val web = WebView(activity)
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
+    private var pendingWebRes: List<String>? = null
 
     /** Desktop-mode UA — the "worm it" lever for pages that demand a laptop. */
     val desktopUa =
@@ -48,15 +49,20 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
 
     private val chrome = object : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) {
-            // web-lane voice calls: grant mic only, and only after the user
-            // allows it at the OS dialog — camera is out of scope by design
+            // web-lane calls (voice AND video): grant exactly what the page
+            // asked for, and only after the user allows it at the OS dialog
             post {
-                val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                if (wantsVideo) { request.deny(); return@post }
-                if (!wantsMic) { request.deny(); return@post }
+                val res = request.resources
+                val wantMic = res.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                val wantCam = res.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                if (!wantMic && !wantCam) { request.deny(); return@post }
+                val webRes = ArrayList<String>()
+                val osPerms = ArrayList<String>()
+                if (wantMic) { webRes.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE); osPerms.add(android.Manifest.permission.RECORD_AUDIO) }
+                if (wantCam) { webRes.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE); osPerms.add(android.Manifest.permission.CAMERA) }
                 pendingPermission = request
-                activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), RC_MIC)
+                pendingWebRes = webRes
+                activity.requestPermissions(osPerms.toTypedArray(), RC_MEDIA)
             }
         }
 
@@ -129,15 +135,28 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
         cb.onReceiveValue(uris)
     }
 
-    fun onRequestPermissionsResult(granted: Boolean) {
+    fun onRequestPermissionsResult(osPerms: Array<out String>, results: IntArray) {
         val req = pendingPermission ?: return
         pendingPermission = null
-        if (granted) req.grant(req.resources) else req.deny()
+        val grantedOs = HashSet<String>()
+        for (i in osPerms.indices) {
+            if (i < results.size && results[i] == 0) grantedOs.add(osPerms[i])
+        }
+        val approved = (pendingWebRes ?: emptyList()).filter { res ->
+            val os = when (res) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> android.Manifest.permission.RECORD_AUDIO
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> android.Manifest.permission.CAMERA
+                else -> null
+            }
+            os != null && grantedOs.contains(os)
+        }
+        pendingWebRes = null
+        if (approved.isEmpty()) req.deny() else req.grant(approved.toTypedArray())
     }
 
     companion object {
         const val RC_FILE = 4001
-        const val RC_MIC = 4002
+        const val RC_MEDIA = 4002
     }
 }
 

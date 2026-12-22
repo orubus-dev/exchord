@@ -193,8 +193,8 @@ class MainActivity : Activity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
-        if (requestCode == WebLane.RC_MIC) {
-            webLane.onRequestPermissionsResult(grantResults.isNotEmpty() && grantResults[0] == 0)
+        if (requestCode == WebLane.RC_MEDIA) {
+            webLane.onRequestPermissionsResult(permissions, grantResults)
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
