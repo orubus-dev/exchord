@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">exchord</string>
+    <string name="wordmark">exchord</string>
+    <string name="lane_web">WEB</string>
+    <string name="lane_bot">BOT</string>
+    <string name="bot_hint">Bot token (developer portal → Bot → Reset Token)</string>
+    <string name="bot_save_verify">Save &amp; verify</string>
+    <string name="bot_forget">Forget token</string>
+    <string name="channel_hint">or pick a channel below</string>
+    <string name="send_hint">Message…</string>
+    <string name="send">Send</string>
+    <string name="load_more">Load more</string>
+    <string name="offline_banner">no network — the web lane needs it</string>
+</resources>

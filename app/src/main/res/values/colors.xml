@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- exchord identity: ink surfaces, blurple accent — Discord-adjacent, not a clone -->
+    <color name="ink">#14181F</color>
+    <color name="ink2">#1B1F27</color>
+    <color name="ink3">#232936</color>
+    <color name="paper">#F2F3F5</color>
+    <color name="dim">#8A909C</color>
+    <color name="accent">#5865F2</color>
+    <color name="accentDeep">#4752C4</color>
+    <color name="ok">#23A559</color>
+    <color name="bad">#F23F43</color>
+    <color name="launcherBg">#14181F</color>
+</resources>
