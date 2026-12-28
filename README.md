@@ -23,8 +23,15 @@ phone-side of it, and the approval happens inside your official app.
 
 ## Install
 
-Grab the APK from **Actions → android → exchord-debug** (every push builds
-one after the crypto unit tests pass), or build it yourself:
+Grab the signed APK from **Releases** — every `v*` tag runs the crypto
+unit tests, builds the APK, verifies the v1+v2 signature and publishes it
+with its changelog section. Direct APK download, no unzipping, updates
+install cleanly over the last release. (Actions artifacts still exist as
+an unsigned smoke-build.) Build it yourself:
+
+```bash
+gradle test assembleRelease    # signed with temp release/ — exchord-0.3.0.apk
+```
 
 ```bash
 gradle test assembleDebug
@@ -110,6 +117,12 @@ app/src/main/java/com/orubus/exchord/
   Store.kt          app-private persistence + session wipes
 tools/
   raq-proto.mjs     protocol proof: crypto self-checks + live gateway probe
+  extract-changelog.py  release job: tag → changelog section → release body
+  verify-signed-apk.py  release gate: proves v1+v2 signature before publishing
+temp release/
+  exchord-release.keystore  the release signing key (PKCS12, RSA-2048)
+  CREDENTIALS.txt           passwords, alias, fingerprints — the whole identity
+CHANGELOG.md       one section per release; the release job posts it verbatim
 app/src/test/
   ExCryptoTest.kt   CI crypto self-checks (OAEP roundtrip, fingerprint, b64url)
 ```

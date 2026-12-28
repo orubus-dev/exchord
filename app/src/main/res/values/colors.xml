@@ -10,5 +10,5 @@
     <color name="accentDeep">#4752C4</color>
     <color name="ok">#23A559</color>
     <color name="bad">#F23F43</color>
-    <color name="launcherBg">#14181F</color>
+    <color name="launcherBg">#000000</color> <!-- pure black: matches the monochrome Clyde artwork -->
 </resources>

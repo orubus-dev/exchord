@@ -11,14 +11,37 @@ android {
         applicationId 'com.orubus.exchord'
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.3.0'
+    }
+
+    // release signing — reads the committed "temp release" folder (the owner's
+    // chosen home for these credentials). env vars win if ever provided.
+    signingConfigs {
+        release {
+            storeFile rootProject.file('temp release/exchord-release.keystore')
+            storePassword System.getenv('EXCHORD_STORE_PASSWORD') ?: 'dsjWhLAOAcSnBdh5H74d'
+            keyAlias System.getenv('EXCHORD_KEY_ALIAS') ?: 'exchord'
+            keyPassword System.getenv('EXCHORD_KEY_PASSWORD') ?: 'dsjWhLAOAcSnBdh5H74d'
+            enableV1Signing true   // Android 4.3–6.x parse path
+            enableV2Signing true   // Android 7+ parse path — kills "package appears to be invalid"
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
             shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    // release artifact carries the version in its name: exchord-0.3.0.apk
+    applicationVariants.all { variant ->
+        if (variant.buildType.name == 'release') {
+            variant.outputs.all { output ->
+                outputFileName = "exchord-${variant.versionName}.apk"
+            }
         }
     }
 

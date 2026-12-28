@@ -55,8 +55,8 @@ class ExRemoteAuth(private val onEvent: (Ev) -> Unit) {
     private var userId: String? = null
     private var username: String? = null
     private var avatar: String? = null
-    private var closedByUs = false
-    private var acksSinceBeat = 0
+    @Volatile private var closedByUs = false
+    @Volatile private var acksSinceBeat = 0
 
     private class Timer(val interval: Long, val task: Runnable) {
         var thread: Thread? = null
@@ -116,65 +116,14 @@ class ExRemoteAuth(private val onEvent: (Ev) -> Unit) {
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val msg = try { JSONObject(text) } catch (_: Exception) { return }
-            when (msg.optString("op")) {
-                "hello" -> {
-                    val interval = msg.optLong("heartbeat_interval", 41250L).coerceAtLeast(5000L)
-                    keys = ExCrypto.generate()
-                    send(JSONObject().put("op", "init").put("encoded_public_key", keys!!.spkiBase64))
-                    startHeartbeat(interval)
-                }
-
-                "nonce_proof" -> {
-                    val k = keys ?: return
-                    val enc = android.util.Base64.decode(
-                        msg.optString("encrypted_nonce"), android.util.Base64.NO_WRAP)
-                    val nonce = ExCrypto.decrypt(k, enc)
-                    send(JSONObject().put("op", "nonce_proof")
-                        .put("nonce", ExCrypto.base64url(nonce)))
-                }
-
-                "pending_remote_init" -> {
-                    val fp = msg.optString("fingerprint")
-                    fingerprint = fp
-                    // security check per the docs — mismatch is logged, never fatal
-                    val expect = keys?.fingerprint
-                    val qrUrl = "https://discord.com/ra/$fp"
-                    main.post { onEvent(Ev.Ready(qrUrl, fp)) }
-                }
-
-                "pending_ticket" -> {
-                    val k = keys ?: return
-                    val enc = android.util.Base64.decode(
-                        msg.optString("encrypted_user_payload"), android.util.Base64.NO_WRAP)
-                    val payload = String(ExCrypto.decrypt(k, enc))
-                    // "id:discriminator:avatar_hash:username"
-                    val parts = payload.split(":")
-                    if (parts.size >= 4) {
-                        userId = parts[0]
-                        avatar = parts[2]
-                        username = parts[3]
-                        val shown = if (parts[1] == "0") parts[3] else "${parts[3]}#${parts[1]}"
-                        main.post { onEvent(Ev.Scanned(parts[0], shown, parts[2])) }
-                    }
-                }
-
-                "pending_login" -> {
-                    val ticket = msg.optString("ticket")
-                    Thread {
-                        try {
-                            val token = exchangeTicket(ticket)
-                            main.post {
-                                onEvent(Ev.Token(token, userId ?: "", username ?: "", avatar ?: ""))
-                            }
-                        } catch (e: Exception) {
-                            main.post { onEvent(Ev.Failed("token exchange failed — ${e.message}")) }
-                        }
-                    }.start()
-                }
-
-                "heartbeat_ack" -> acksSinceBeat++
-
-                "cancel" -> main.post { onEvent(Ev.Cancelled) }
+            // CRASH GUARD: OkHttp does NOT catch exceptions thrown from this
+            // callback — a malformed frame (empty encrypted_nonce, bad decrypt,
+            // missing field) would kill the whole process on the reader thread.
+            // Every protocol hiccup must degrade to an Ev.Failed instead.
+            try {
+                handleFrame(msg)
+            } catch (e: Exception) {
+                main.post { onEvent(Ev.Failed("protocol error — ${e.message ?: "malformed frame"}")) }
             }
         }
 
@@ -187,6 +136,69 @@ class ExRemoteAuth(private val onEvent: (Ev) -> Unit) {
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             stopHeartbeat()
+        }
+    }
+
+    private fun handleFrame(msg: JSONObject) {
+        when (msg.optString("op")) {
+            "hello" -> {
+                val interval = msg.optLong("heartbeat_interval", 41250L).coerceAtLeast(5000L)
+                keys = ExCrypto.generate()
+                send(JSONObject().put("op", "init").put("encoded_public_key", keys!!.spkiBase64))
+                startHeartbeat(interval)
+            }
+
+            "nonce_proof" -> {
+                val k = keys ?: return
+                val enc = android.util.Base64.decode(
+                    msg.optString("encrypted_nonce"), android.util.Base64.NO_WRAP)
+                val nonce = ExCrypto.decrypt(k, enc)
+                send(JSONObject().put("op", "nonce_proof")
+                    .put("nonce", ExCrypto.base64url(nonce)))
+            }
+
+            "pending_remote_init" -> {
+                val fp = msg.optString("fingerprint")
+                fingerprint = fp
+                // security check per the docs — mismatch is logged, never fatal
+                val expect = keys?.fingerprint
+                val qrUrl = "https://discord.com/ra/$fp"
+                main.post { onEvent(Ev.Ready(qrUrl, fp)) }
+            }
+
+            "pending_ticket" -> {
+                val k = keys ?: return
+                val enc = android.util.Base64.decode(
+                    msg.optString("encrypted_user_payload"), android.util.Base64.NO_WRAP)
+                val payload = String(ExCrypto.decrypt(k, enc))
+                // "id:discriminator:avatar_hash:username"
+                val parts = payload.split(":")
+                if (parts.size >= 4) {
+                    userId = parts[0]
+                    avatar = parts[2]
+                    username = parts[3]
+                    val shown = if (parts[1] == "0") parts[3] else "${parts[3]}#${parts[1]}"
+                    main.post { onEvent(Ev.Scanned(parts[0], shown, parts[2])) }
+                }
+            }
+
+            "pending_login" -> {
+                val ticket = msg.optString("ticket")
+                Thread {
+                    try {
+                        val token = exchangeTicket(ticket)
+                        main.post {
+                            onEvent(Ev.Token(token, userId ?: "", username ?: "", avatar ?: ""))
+                        }
+                    } catch (e: Exception) {
+                        main.post { onEvent(Ev.Failed("token exchange failed — ${e.message}")) }
+                    }
+                }.start()
+            }
+
+            "heartbeat_ack" -> acksSinceBeat++
+
+            "cancel" -> main.post { onEvent(Ev.Cancelled) }
         }
     }
 

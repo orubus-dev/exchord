@@ -1,0 +1,55 @@
+# .github/workflows/release.yml — signed release APK + GitHub Release with its changelog
+# language: yaml (GitHub Actions, ubuntu-latest) — target: orubus-dev/exchord
+# engine: JDK 17 (temurin) / Gradle 8.7 — triggered by tag push v* or manual dispatch
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  signed-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Unit tests (remote-auth crypto)
+        run: gradle test --no-daemon
+
+      - name: Build signed release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prove the APK is really signed (v1/v2 + cert fingerprint)
+        run: |
+          APK=$(ls app/build/outputs/apk/release/exchord-*.apk)
+          python3 tools/verify-signed-apk.py "$APK"
+          echo "--- release cert ---"
+          keytool -printcert -jarfile "$APK" | grep -E "SHA256:|Owner:" || true
+
+      - name: Extract changelog for this tag
+        id: changelog
+        run: python3 tools/extract-changelog.py "${GITHUB_REF_NAME}"
+
+      - name: Publish GitHub Release (changelog + APK)
+        uses: softprops/action-gh-release@v2
+        with:
+          name: exchord ${{ github.ref_name }} · ${{ steps.changelog.outputs.codename }}
+          body_path: .release-body.md
+          files: app/build/outputs/apk/release/exchord-*.apk
+          fail_on_unmatched_files: true

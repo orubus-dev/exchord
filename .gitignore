@@ -1,13 +1,7 @@
-*.iml
+# build artifacts
+build/
 .gradle/
 local.properties
-.idea/
-build/
-app/build/
-captures/
-.externalNativeBuild/
-.cxx/
-*.apk.idsig
-node_modules/
-package.json
-package-lock.json
+
+# release-job intermediate
+.release-body.md

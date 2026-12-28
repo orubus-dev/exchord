@@ -1,3 +1,5 @@
+# .github/workflows/android.yml — CI smoke: crypto unit tests + debug APK artifact
+# language: yaml (GitHub Actions, ubuntu-latest) — engine: JDK 17 (temurin) / Gradle 8.7
 name: android
 
 on:

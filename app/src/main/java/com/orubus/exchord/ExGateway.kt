@@ -38,10 +38,11 @@ class ExGateway(
 
     private var ws: WebSocket? = null
     private var heartbeat: Thread? = null
-    private var lastSeq: Int = -1
-    private var acksSinceBeat = 0
-    private var closedByUs = false
-    private var backoffMs = 1000L
+    @Volatile private var lastSeq: Int = -1
+    @Volatile private var acksSinceBeat = 0
+    @Volatile private var closedByUs = false
+    @Volatile private var reconnecting = false
+    @Volatile private var backoffMs = 1000L
     private val intents = (1 shl 0) or (1 shl 9) or (1 shl 15) // GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT
 
     fun start() {
@@ -58,6 +59,7 @@ class ExGateway(
 
     private fun connect() {
         if (closedByUs) return
+        reconnecting = false
         main.post { onEvent(Ev.Connection(false, "connecting…")) }
         val req = Request.Builder()
             .url("wss://gateway.discord.gg/?v=10&encoding=json")
@@ -68,7 +70,8 @@ class ExGateway(
 
     private fun reconnect(reason: String) {
         stopHeartbeat()
-        if (closedByUs) return
+        if (closedByUs || reconnecting) return   // one reconnect in flight, ever
+        reconnecting = true
         main.post { onEvent(Ev.Connection(false, "reconnecting ($reason)")) }
         Thread {
             try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return@Thread }
@@ -116,44 +119,12 @@ class ExGateway(
     private val listener = object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val msg = try { JSONObject(text) } catch (_: Exception) { return }
-            val op = msg.optInt("op", -1)
-            val seq = msg.optInt("s", -1)
-            if (seq >= 0) lastSeq = seq
-
-            when (op) {
-                10 -> { // HELLO
-                    val interval = msg.optJSONObject("d")?.optLong("heartbeat_interval", 41250L) ?: 41250L
-                    identify()
-                    startHeartbeat(interval)
-                }
-                11 -> acksSinceBeat++ // heartbeat ack
-                0 -> { // dispatch
-                    val t = msg.optString("t")
-                    val d = msg.optJSONObject("d") ?: return
-                    when (t) {
-                        "READY" -> {
-                            backoffMs = 1000L
-                            val u = d.optJSONObject("user") ?: JSONObject()
-                            main.post {
-                                onEvent(Ev.Ready(
-                                    u.optString("id"),
-                                    u.optString("username"),
-                                    u.optString("discriminator", "0"),
-                                    u.optString("avatar", "")))
-                                onEvent(Ev.Connection(true))
-                            }
-                        }
-                        "MESSAGE_CREATE" -> {
-                            val author = d.optJSONObject("author") ?: JSONObject()
-                            val e = Ev.MessageCreate(
-                                d.optString("channel_id"),
-                                d.optString("id"),
-                                author.optString("username", "?"),
-                                d.optString("content", ""))
-                            main.post { onEvent(e) }
-                        }
-                    }
-                }
+            // CRASH GUARD: exceptions from this callback are NOT caught by OkHttp
+            // and would kill the process. A weird frame must never be fatal.
+            try {
+                handleFrame(msg)
+            } catch (e: Exception) {
+                main.post { onEvent(Ev.Connection(false, "gateway protocol error — kept alive")) }
             }
         }
 
@@ -163,6 +134,48 @@ class ExGateway(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             reconnect("closed $code")
+        }
+    }
+
+    private fun handleFrame(msg: JSONObject) {
+        val op = msg.optInt("op", -1)
+        val seq = msg.optInt("s", -1)
+        if (seq >= 0) lastSeq = seq
+
+        when (op) {
+            10 -> { // HELLO
+                val interval = msg.optJSONObject("d")?.optLong("heartbeat_interval", 41250L) ?: 41250L
+                identify()
+                startHeartbeat(interval)
+            }
+            11 -> acksSinceBeat++ // heartbeat ack
+            0 -> { // dispatch
+                val t = msg.optString("t")
+                val d = msg.optJSONObject("d") ?: return
+                when (t) {
+                    "READY" -> {
+                        backoffMs = 1000L
+                        val u = d.optJSONObject("user") ?: JSONObject()
+                        main.post {
+                            onEvent(Ev.Ready(
+                                u.optString("id"),
+                                u.optString("username"),
+                                u.optString("discriminator", "0"),
+                                u.optString("avatar", "")))
+                            onEvent(Ev.Connection(true))
+                        }
+                    }
+                    "MESSAGE_CREATE" -> {
+                        val author = d.optJSONObject("author") ?: JSONObject()
+                        val e = Ev.MessageCreate(
+                            d.optString("channel_id"),
+                            d.optString("id"),
+                            author.optString("username", "?"),
+                            d.optString("content", ""))
+                        main.post { onEvent(e) }
+                    }
+                }
+            }
         }
     }
 }
