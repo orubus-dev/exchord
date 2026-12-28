@@ -50,6 +50,7 @@ class ExCryptoTest {
     @Test
     fun `keys are rsa 2048`() {
         val keys = ExCrypto.generate()
-        assertEquals(2048, keys.pair.public.modulus.bitLength())
+        val pub = keys.pair.public as java.security.interfaces.RSAPublicKey
+        assertEquals(2048, pub.modulus.bitLength())
     }
 }
