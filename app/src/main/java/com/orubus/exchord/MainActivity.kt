@@ -12,24 +12,25 @@ import android.widget.PopupMenu
 import android.widget.TextView
 
 /**
- * exchord — Discord on your terms. Two lanes, one app:
+ * exchord — Discord on your terms. Three lanes, one app:
  *
- *   WEB — discord.com IS the endpoint: the real web client in a WebView,
- *         your own login, servers/DMs/voice, session persists.
- *   BOT — the developer-portal route: your bot token rides the official
- *         REST API natively (servers → channels → messages → send).
+ *   CHATS — the native client: remote-auth login (approve it in your own
+ *           Discord app), the real API + gateway, live messages.
+ *   WEB   — discord.com IS the endpoint: the full web client in a WebView,
+ *           your session, voice/video, uploads.
+ *   BOT   — the developer-portal route: official REST under your bot token.
  *
- * The website itself is the endpoint — no protocol reversing, no third
- * party in the middle. Same philosophy as exwa: the client is yours.
+ * The website (and its app) is the endpoint — nothing rides through a
+ * third party. Same philosophy as exwa: the client is yours.
  */
 class MainActivity : Activity() {
 
+    private lateinit var chatLane: ChatLane
     private lateinit var webLane: WebLane
     private lateinit var botLane: BotLane
     private lateinit var container: FrameLayout
     private lateinit var banner: TextView
-    private var webChip: TextView? = null
-    private var botChip: TextView? = null
+    private var chips = HashMap<String, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,13 +58,16 @@ class MainActivity : Activity() {
 
         setContentView(root)
 
+        chatLane = ChatLane(this)
+        container.addView(chatLane)
         webLane = WebLane(this)
+        webLane.visibility = View.GONE
         container.addView(webLane)
         botLane = BotLane(this)
         botLane.visibility = View.GONE
         container.addView(botLane)
 
-        showWeb()
+        showLane("CHATS")
         watchNetwork()
     }
 
@@ -84,10 +88,9 @@ class MainActivity : Activity() {
         val spring = View(this)
         bar.addView(spring, LinearLayout.LayoutParams(0, 1, 1f))
 
-        webChip = chip(getString(R.string.lane_web)) { showWeb() }
-        bar.addView(webChip)
-        botChip = chip(getString(R.string.lane_bot)) { showBot() }
-        bar.addView(botChip)
+        bar.addView(chip("CHATS") { showLane("CHATS") })
+        bar.addView(chip("WEB") { showLane("WEB") })
+        bar.addView(chip("BOT") { showLane("BOT") })
 
         val menu = TextView(this)
         menu.text = "⋮"
@@ -104,25 +107,31 @@ class MainActivity : Activity() {
         t.text = label
         t.textSize = 13f
         t.setAllCaps(false)
-        t.setPadding(Web.dp(this, 14), Web.dp(this, 6), Web.dp(this, 14), Web.dp(this, 6))
+        t.setPadding(Web.dp(this, 12), Web.dp(this, 6), Web.dp(this, 12), Web.dp(this, 6))
         t.setOnClickListener { onClick() }
+        chips[label] = t
         return t
     }
 
-    private fun styleChip(active: TextView?, idle: TextView?) {
-        val on = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = Web.dp(this@MainActivity, 16).toFloat()
-            setColor(Color.parseColor("#5865F2"))
+    private fun showLane(lane: String) {
+        chatLane.visibility = if (lane == "CHATS") View.VISIBLE else View.GONE
+        webLane.visibility = if (lane == "WEB") View.VISIBLE else View.GONE
+        botLane.visibility = if (lane == "BOT") View.VISIBLE else View.GONE
+        if (lane == "WEB" && webLane.web.url.isNullOrBlank()) webLane.home()
+        for ((label, view) in chips) {
+            val active = label == lane
+            val bg = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Web.dp(this@MainActivity, 16).toFloat()
+                if (active) {
+                    setColor(Color.parseColor("#5865F2"))
+                } else {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(1, Color.parseColor("#5865F2"))
+                }
+            }
+            view.background = bg
+            view.setTextColor(if (active) Color.WHITE else Color.parseColor("#F2F3F5"))
         }
-        val off = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = Web.dp(this@MainActivity, 16).toFloat()
-            setColor(Color.TRANSPARENT)
-            setStroke(1, Color.parseColor("#5865F2"))
-        }
-        active?.background = on
-        active?.setTextColor(Color.WHITE)
-        idle?.background = off
-        idle?.setTextColor(Color.parseColor("#F2F3F5"))
     }
 
     private fun overflow(anchor: View) {
@@ -134,7 +143,7 @@ class MainActivity : Activity() {
         menu.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
                 "web lane: reload" -> webLane.web.reload()
-                "web lane: desktop UA" -> { webLane.setDesktopMode(true) }
+                "web lane: desktop UA" -> webLane.setDesktopMode(true)
                 "web lane: switch to mobile UA" -> webLane.setDesktopMode(false)
                 "web lane: open fresh login" -> webLane.login()
                 "web lane: wipe session" -> {
@@ -145,19 +154,6 @@ class MainActivity : Activity() {
             true
         }
         menu.show()
-    }
-
-    private fun showWeb() {
-        botLane.visibility = View.GONE
-        webLane.visibility = View.VISIBLE
-        if (webLane.web.url.isNullOrBlank()) webLane.home()
-        styleChip(webChip, botChip)
-    }
-
-    private fun showBot() {
-        webLane.visibility = View.GONE
-        botLane.visibility = View.VISIBLE
-        styleChip(botChip, webChip)
     }
 
     private fun watchNetwork() {
@@ -179,6 +175,7 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if (chatLane.visibility == View.VISIBLE && chatLane.back()) return
         if (webLane.visibility == View.VISIBLE && webLane.back()) return
         super.onBackPressed()
     }

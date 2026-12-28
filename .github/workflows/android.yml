@@ -26,6 +26,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Unit tests (remote-auth crypto)
+        run: gradle test --no-daemon
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 

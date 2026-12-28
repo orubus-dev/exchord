@@ -28,10 +28,6 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
     private var pendingPermission: PermissionRequest? = null
     private var pendingWebRes: List<String>? = null
 
-    /** Desktop-mode UA — the "worm it" lever for pages that demand a laptop. */
-    val desktopUa =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
     private val viewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
@@ -105,7 +101,7 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
         s.builtInZoomControls = true
         s.displayZoomControls = false
         s.setSupportMultipleWindows(false)
-        if (Store.desktopMode(context)) s.userAgentString = desktopUa
+        if (Store.desktopMode(context)) s.userAgentString = DESKTOP_UA
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         CookieManager.getInstance().flush()
@@ -113,7 +109,7 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
 
     fun setDesktopMode(on: Boolean) {
         Store.setDesktopMode(context, on)
-        web.settings.userAgentString = if (on) desktopUa else WebView(context).settings.userAgentString
+        web.settings.userAgentString = if (on) DESKTOP_UA else WebView(context).settings.userAgentString
         web.reload()
     }
 
@@ -157,6 +153,10 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
     companion object {
         const val RC_FILE = 4001
         const val RC_MEDIA = 4002
+
+        /** Desktop-mode UA — the "worm it" lever for pages that demand a laptop. */
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }
 

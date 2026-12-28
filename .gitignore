@@ -8,3 +8,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk.idsig
+node_modules/
+package.json
+package-lock.json
