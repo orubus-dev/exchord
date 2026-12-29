@@ -30,15 +30,17 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
 
     private val viewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url.toString()
-            // keep Discord in-house; everything else goes to the system browser
-            val host = request.url.host ?: return false
-            if (host.endsWith("discord.com") || host.endsWith("discordapp.com") ||
-                host.endsWith("discord.gg") || host.endsWith("discordcdn.com")
-            ) return false
+            val url = request.url
+            if (!request.isForMainFrame) return false
+            if (DiscordOrigin.accepts(url.scheme, url.host)) return false
+            if (url.scheme != "https" && url.scheme != "http") return true
             try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: Exception) {}
+                context.startActivity(Intent(Intent.ACTION_VIEW, url))
+            } catch (_: android.content.ActivityNotFoundException) {
+                // No external browser is available.
+            } catch (_: SecurityException) {
+                // Browser disabled by device policy.
+            }
             return true
         }
     }
@@ -48,6 +50,11 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
             // web-lane calls (voice AND video): grant exactly what the page
             // asked for, and only after the user allows it at the OS dialog
             post {
+                val origin = request.origin
+                if (!DiscordOrigin.accepts(origin.scheme, origin.host) || pendingPermission != null) {
+                    request.deny()
+                    return@post
+                }
                 val res = request.resources
                 val wantMic = res.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                 val wantCam = res.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
@@ -59,6 +66,13 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
                 pendingPermission = request
                 pendingWebRes = webRes
                 activity.requestPermissions(osPerms.toTypedArray(), RC_MEDIA)
+            }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingPermission === request) {
+                pendingPermission = null
+                pendingWebRes = null
             }
         }
 
@@ -109,7 +123,7 @@ class WebLane(private val activity: Activity) : FrameLayout(activity) {
 
     fun setDesktopMode(on: Boolean) {
         Store.setDesktopMode(context, on)
-        web.settings.userAgentString = if (on) DESKTOP_UA else WebView(context).settings.userAgentString
+        web.settings.userAgentString = if (on) DESKTOP_UA else android.webkit.WebSettings.getDefaultUserAgent(context)
         web.reload()
     }
 
@@ -167,7 +181,7 @@ object Web {
         val clip = data.clipData
         if (clip != null) {
             val out = ArrayList<Uri>()
-            for (i in 0 until clip.itemCount) out.add(clip.getItemAt(i).uri)
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(out::add)
             if (out.isNotEmpty()) return out.toTypedArray()
         }
         val single = data.data ?: return null
